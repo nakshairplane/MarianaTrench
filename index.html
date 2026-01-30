@@ -1,0 +1,221 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <title>Sonar: Tactical Path</title>
+    <link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@400;700&display=swap" rel="stylesheet">
+    <style>
+        body { margin: 0; background: #000; color: #00d9ff; font-family: 'Orbitron', sans-serif; overflow: hidden; }
+        
+        #ui { 
+            position: absolute; top: 40px; width: 100%; text-align: center; 
+            pointer-events: none; z-index: 10; 
+        }
+        
+        #level-indicator { font-size: 2.2rem; text-shadow: 0 0 15px rgba(0, 217, 255, 0.6); font-weight: 700; }
+        #season-name { font-size: 0.9rem; letter-spacing: 4px; color: #0088aa; margin-bottom: 5px; }
+        #msg { font-size: 1.1rem; color: #fff; height: 30px; margin-top: 15px; text-shadow: 0 0 10px #fff; }
+        
+        /* Map Overlay */
+        #map-overlay {
+            position: absolute; top: 0; left: 0; width: 100%; height: 100%;
+            background: radial-gradient(circle, #001520 0%, #000 100%); 
+            display: none; flex-direction: column; align-items: center; 
+            justify-content: center; z-index: 50; transition: opacity 0.5s ease;
+        }
+        
+        #map-season-title { color: #00d9ff; letter-spacing: 5px; margin-bottom: 10px; }
+
+        .path-container { display: flex; align-items: center; gap: 20px; margin-top: 40px; }
+        
+        .node { 
+            width: 45px; height: 45px; border: 2px solid #0088aa; border-radius: 50%; 
+            display: flex; align-items: center; justify-content: center; font-size: 0.9rem;
+            transition: all 0.5s ease; color: #0088aa;
+        }
+        
+        .node.complete { background: #00d9ff; border-color: #00d9ff; color: #000; box-shadow: 0 0 25px #00d9ff; }
+        .node.active { border-color: #fff; color: #fff; box-shadow: 0 0 15px #fff; animation: glow 2s infinite; }
+        
+        .line { width: 60px; height: 2px; background: #111; transition: all 0.5s ease; }
+        .line.active { background: #00d9ff; box-shadow: 0 0 10px #00d9ff; }
+
+        @keyframes glow { 0%, 100% { opacity: 1; transform: scale(1); } 50% { opacity: 0.6; transform: scale(1.05); } }
+
+        #white-out { 
+            position: absolute; top: 0; left: 0; width: 100%; height: 100%; 
+            background: #fff; opacity: 0; pointer-events: none; z-index: 100;
+        }
+        
+        canvas { cursor: crosshair; }
+    </style>
+</head>
+<body>
+
+<div id="white-out"></div>
+
+<div id="map-overlay">
+    <div id="map-season-label" style="font-size: 0.8rem; color: #0088aa; letter-spacing: 2px;">MISSION PATH</div>
+    <h2 id="map-season-title">SEASON 1: THE TRENCH</h2>
+    <div class="path-container" id="path-visual"></div>
+</div>
+
+<div id="ui">
+    <div id="season-name">SEASON 1: THE TRENCH</div>
+    <div id="level-indicator">LEVEL 1</div>
+    <div id="msg"></div>
+</div>
+
+<canvas id="gameCanvas"></canvas>
+
+<script>
+    const canvas = document.getElementById('gameCanvas');
+    const ctx = canvas.getContext('2d');
+    const mapOverlay = document.getElementById('map-overlay');
+    const whiteOut = document.getElementById('white-out');
+    
+    let level = 1;
+    let season = 1;
+    let target = { x: 0, y: 0, found: false };
+    let pings = [];
+    let particles = [];
+    const seasonNames = ["THE TRENCH", "ABYSSAL PLAIN", "MID-OCEAN RIDGE", "HADES ZONE", "COBALT CRUST"];
+
+    function initLevel() {
+        canvas.width = window.innerWidth;
+        canvas.height = window.innerHeight;
+        target.x = 200 + Math.random() * (canvas.width - 400);
+        target.y = 200 + Math.random() * (canvas.height - 400);
+        target.found = false;
+        pings = [];
+        document.getElementById('level-indicator').innerText = `LEVEL ${level}`;
+        document.getElementById('season-name').innerText = `SEASON ${season}: ${seasonNames[(season-1)%5]}`;
+        document.getElementById('msg').innerText = "";
+    }
+
+    function showMap() {
+        mapOverlay.style.display = 'flex';
+        mapOverlay.style.opacity = '1';
+        const pathContainer = document.getElementById('path-visual');
+        pathContainer.innerHTML = '';
+        document.getElementById('map-season-title').innerText = `SEASON ${season}: ${seasonNames[(season-1)%5]}`;
+
+        for (let i = 1; i <= 5; i++) {
+            const node = document.createElement('div');
+            node.className = `node ${i < level ? 'complete' : (i === level ? 'active' : '')}`;
+            node.innerText = i;
+            pathContainer.appendChild(node);
+            
+            if (i < 5) {
+                const line = document.createElement('div');
+                line.className = `line ${i < level ? 'active' : ''}`;
+                pathContainer.appendChild(line);
+            }
+        }
+
+        setTimeout(() => {
+            mapOverlay.style.opacity = '0';
+            setTimeout(() => {
+                mapOverlay.style.display = 'none';
+                initLevel();
+            }, 500);
+        }, 2200);
+    }
+
+    canvas.onclick = (e) => {
+        if (target.found || mapOverlay.style.display === 'flex') return;
+
+        const newPing = {
+            x: e.clientX,
+            y: e.clientY,
+            r: 0,
+            maxR: 350 - (level * 25),
+            alpha: 1,
+            hit: false
+        };
+
+        const dist = Math.sqrt((newPing.x - target.x)**2 + (newPing.y - target.y)**2);
+        if (dist < newPing.maxR) {
+            newPing.hit = true;
+            newPing.distToTarget = dist;
+        }
+
+        pings.push(newPing);
+        if (dist < 45) victory();
+    };
+
+    function victory() {
+        target.found = true;
+        whiteOut.style.transition = 'none';
+        whiteOut.style.opacity = '1';
+        
+        setTimeout(() => {
+            whiteOut.style.transition = 'opacity 1.2s cubic-bezier(0.4, 0, 0.2, 1)';
+            whiteOut.style.opacity = '0';
+            
+            level++;
+            if (level > 5) {
+                level = 1;
+                season++;
+            }
+            showMap();
+        }, 80).then;
+    }
+
+    function draw() {
+        // Deep Water Gradient
+        ctx.fillStyle = 'rgba(0, 8, 15, 0.25)';
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+        let signalVisibleThisFrame = false;
+
+        pings.forEach((p, index) => {
+            p.r += 4.5;
+            p.alpha -= 0.018;
+
+            ctx.beginPath();
+            ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2);
+            ctx.strokeStyle = `rgba(0, 217, 255, ${p.alpha})`;
+            ctx.lineWidth = 1.5;
+            ctx.stroke();
+
+            if (p.hit && Math.abs(p.r - p.distToTarget) < 12) {
+                signalVisibleThisFrame = true;
+                ctx.beginPath();
+                ctx.arc(target.x, target.y, 25, 0, Math.PI * 2);
+                ctx.fillStyle = `rgba(255, 255, 255, ${p.alpha * 1.5})`;
+                ctx.shadowBlur = 40;
+                ctx.shadowColor = "#fff";
+                ctx.fill();
+                ctx.shadowBlur = 0;
+            }
+
+            if (p.alpha <= 0) pings.splice(index, 1);
+        });
+
+        const msg = document.getElementById('msg');
+        if (signalVisibleThisFrame) {
+            msg.innerText = "SIGNAL DETECTED";
+            msg.style.opacity = 1;
+        } else {
+            msg.innerText = "";
+        }
+
+        if (Math.random() > 0.85) {
+            particles.push({x: Math.random()*canvas.width, y: Math.random()*canvas.height, a: Math.random()});
+        }
+        particles.forEach((pt, i) => {
+            pt.a -= 0.008;
+            ctx.fillStyle = `rgba(0, 136, 170, ${pt.a})`;
+            ctx.fillRect(pt.x, pt.y, 1.5, 1.5);
+            if(pt.a <= 0) particles.splice(i, 1);
+        });
+
+        requestAnimationFrame(draw);
+    }
+
+    initLevel();
+    draw();
+</script>
+</body>
+</html>
